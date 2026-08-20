@@ -1,0 +1,34 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+/bin/
+/talentgateway
+/assessorsim
+/talentadmin
+
+# Data and runtime
+/data/
+/audit.db
+*.wal
+*.snapshot
+*.meta
+
+# Frontend
+/web/node_modules/
+/web/dist/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
