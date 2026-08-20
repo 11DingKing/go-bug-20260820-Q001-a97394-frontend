@@ -75,7 +75,10 @@ func (s *Service) CreateCallback(ctx context.Context, dossierID, webhookURL stri
 	if err != nil {
 		return nil, err
 	}
-	if len(existing) > 1 {
+	// Dedup: if any callback already exists for this dossier, return it
+	// instead of creating a duplicate receipt. A repeat notification request
+	// must not mint a second callback record.
+	if len(existing) > 0 {
 		return existing[0], nil
 	}
 
