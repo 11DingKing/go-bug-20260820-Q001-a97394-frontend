@@ -79,7 +79,12 @@ func (s *Service) Acquire(ctx context.Context, employerID string) (*Reservation,
 	if err != nil {
 		return nil, fmt.Errorf("count active reservations: %w", err)
 	}
-	if count > s.policy.MaxActivePerEmployer {
+	// Deny once the employer already holds the maximum number of active
+	// dossiers. The count reflects reservations that exist *before* this
+	// Acquire, so the boundary is >= (not >): at count == max, granting
+	// one more would push the employer to max+1 active dossiers and break
+	// the persisted-reservations invariant (active reservations <= max).
+	if count >= s.policy.MaxActivePerEmployer {
 		return nil, fmt.Errorf("%w: employer %s holds %d active dossiers (max %d)",
 			errorsx.ErrQuotaExceeded, employerID, count, s.policy.MaxActivePerEmployer)
 	}
