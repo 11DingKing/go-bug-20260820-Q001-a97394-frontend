@@ -79,7 +79,13 @@ func (s *Service) Acquire(ctx context.Context, employerID string) (*Reservation,
 	if err != nil {
 		return nil, fmt.Errorf("count active reservations: %w", err)
 	}
-	if count > s.policy.MaxActivePerEmployer {
+	// Deny when the employer already holds the limit. The comparison must
+	// be >= (not >): at count == MaxActive there are no free slots, so a
+	// further Acquire must be rejected. With > the caller would be allowed
+	// one slot past the limit, persisting an over-quota reservation and
+	// leaving the store's active-count invariant violated (the "database
+	// task status abnormal" symptom seen under concurrent Acquire).
+	if count >= s.policy.MaxActivePerEmployer {
 		return nil, fmt.Errorf("%w: employer %s holds %d active dossiers (max %d)",
 			errorsx.ErrQuotaExceeded, employerID, count, s.policy.MaxActivePerEmployer)
 	}
