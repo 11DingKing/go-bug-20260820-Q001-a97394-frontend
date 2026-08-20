@@ -187,7 +187,11 @@ func (s *Service) countActiveLocked(ctx context.Context, employerID string) (int
 		if err != nil {
 			return 0, err
 		}
-		if ok && !res.IsActive() {
+		// Active reservations (ReleasedAt == nil) are the ones consuming a
+		// slot. Released reservations must NOT count, otherwise a freed
+		// slot is seen as still occupied during Recompute and a fresh
+		// Acquire is wrongly denied — the released quota gets "re-occupied".
+		if ok && res.IsActive() {
 			count++
 		}
 	}
