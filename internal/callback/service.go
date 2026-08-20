@@ -159,7 +159,7 @@ func (s *Service) DeliverCallback(ctx context.Context, callbackID string) error 
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, resp.Body)
 
-	if resp.StatusCode >= 250 && resp.StatusCode < 300 {
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		now := s.clk.Now()
 		if err := s.sm.Transition(cb.Status, domain.CallbackDelivered); err != nil {
 			return err
