@@ -2,6 +2,7 @@ package quota
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"sync"
@@ -329,5 +330,91 @@ func TestPublic1Quota_OverQuotaExceededErrorChain(t *testing.T) {
 	}
 	if !errors.Is(err, errorsx.ErrQuotaExceeded) {
 		t.Fatalf("expected ErrQuotaExceeded chain, got %v", err)
+	}
+}
+
+// TestPublic1Quota_ConcurrentOverQuotaGateHoldsDBState reproduces the
+// duty-log defect "quota gate fails when concurrent submissions of
+// excess dossiers occur". The former off-by-one gate (`count > max`
+// instead of `count >= max`) let one excess dossier slip through under
+// concurrency, leaving max+1 active reservations persisted on disk.
+//
+// This test drives concurrent Acquire calls past the limit and then
+// inspects the persisted KV store directly to confirm the gate held:
+// exactly `max` reservations survive, all active, and the denied call
+// wrote no extra record.
+func TestPublic1Quota_ConcurrentOverQuotaGateHoldsDBState(t *testing.T) {
+	const max = 3
+	svc, store, _, _, _ := newTestService(t, max, time.Hour)
+	ctx := context.Background()
+
+	const goroutines = 50
+	var wg sync.WaitGroup
+	var success, denied int64
+	wg.Add(goroutines)
+	for i := 0; i < goroutines; i++ {
+		go func() {
+			defer wg.Done()
+			_, err := svc.Acquire(ctx, "ent_RACE")
+			switch {
+			case err == nil:
+				atomic.AddInt64(&success, 1)
+			case errors.Is(err, errorsx.ErrQuotaExceeded):
+				atomic.AddInt64(&denied, 1)
+			default:
+				t.Errorf("unexpected error: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if success != max {
+		t.Fatalf("success = %d, want exactly %d (gate leaked an excess slot)", success, max)
+	}
+	if denied != goroutines-max {
+		t.Fatalf("denied = %d, want %d", denied, goroutines-max)
+	}
+
+	// Verify the in-memory accounting agrees.
+	if count, _ := svc.CountActive(ctx, "ent_RACE"); count != max {
+		t.Fatalf("CountActive = %d, want %d", count, max)
+	}
+
+	// Verify the persisted database (KV) state directly: scan the
+	// quota_reservations bucket and confirm every record is active and
+	// that the bucket holds exactly `max` keys — the denied submissions
+	// must have left no residue behind.
+	var active, total int
+	err := store.ScanPrefix(ctx, BucketQuotaReservations, "", func(_ string, data []byte) bool {
+		total++
+		var res Reservation
+		if json.Unmarshal(data, &res) == nil {
+			if res.EmployerID != "ent_RACE" {
+				t.Errorf("reservation employer = %q, want ent_RACE", res.EmployerID)
+			}
+			if res.ReleasedAt != nil {
+				t.Errorf("reservation %s is released, want active", res.ID)
+			} else {
+				active++
+			}
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatalf("scan reservations: %v", err)
+	}
+	if total != max {
+		t.Fatalf("persisted reservation count = %d, want exactly %d (excess dossier leaked to disk)", total, max)
+	}
+	if active != max {
+		t.Fatalf("active persisted reservations = %d, want %d", active, max)
+	}
+
+	// One more denied acquire must keep the on-disk count at `max`.
+	if _, err := svc.Acquire(ctx, "ent_RACE"); !errors.Is(err, errorsx.ErrQuotaExceeded) {
+		t.Fatalf("post-race acquire = %v, want ErrQuotaExceeded", err)
+	}
+	if n, _ := store.Count(ctx, BucketQuotaReservations); n != max {
+		t.Fatalf("post-deny bucket count = %d, want %d (denied call wrote a record)", n, max)
 	}
 }

@@ -79,7 +79,13 @@ func (s *Service) Acquire(ctx context.Context, employerID string) (*Reservation,
 	if err != nil {
 		return nil, fmt.Errorf("count active reservations: %w", err)
 	}
-	if count > s.policy.MaxActivePerEmployer {
+	// The gate is checked *before* the reservation is persisted, so the
+	// limit must be reached exactly: once the employer already holds
+	// MaxActivePerEmployer slots, the next Acquire must be denied. Using
+	// `>=` (not `>`) closes the off-by-one that let one excess dossier
+	// through under concurrent submission — the count is read under the
+	// service mutex, so a deny here means no record is ever written.
+	if count >= s.policy.MaxActivePerEmployer {
 		return nil, fmt.Errorf("%w: employer %s holds %d active dossiers (max %d)",
 			errorsx.ErrQuotaExceeded, employerID, count, s.policy.MaxActivePerEmployer)
 	}
