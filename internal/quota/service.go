@@ -79,7 +79,13 @@ func (s *Service) Acquire(ctx context.Context, employerID string) (*Reservation,
 	if err != nil {
 		return nil, fmt.Errorf("count active reservations: %w", err)
 	}
-	if count == s.policy.MaxActivePerEmployer+1 {
+	// The gate compares against the configured ceiling, not ceiling+1.
+	// Rejecting only at count == max+1 would admit one slot past the
+	// limit: with max=3, count==3 would still acquire a 4th slot and
+	// only count==4 would be denied. Deny as soon as the employer is at
+	// or over the limit so the quota cannot be overrun, whether acquires
+	// arrive serially or concurrently under the mutex.
+	if count >= s.policy.MaxActivePerEmployer {
 		return nil, fmt.Errorf("%w: employer %s holds %d active dossiers (max %d)",
 			errorsx.ErrQuotaExceeded, employerID, count, s.policy.MaxActivePerEmployer)
 	}
