@@ -132,12 +132,17 @@ func (s *Service) RecomputeSummary(ctx context.Context, dossierID string) (*doma
 	existing.FailedCount = failedCount
 	existing.ComputedAt = now
 	existing.Audit.UpdatedAt = now
-	if existing.Status != domain.SummaryStale {
-		if err := s.sm.Transition(existing.Status, domain.SummaryComputed); err != nil {
-			return nil, err
-		}
-		existing.Status = domain.SummaryComputed
+	// Recomputing brings the summary back to Computed. For a stale
+	// summary this is the repair path: Stale -> Computed is a valid
+	// transition, so the stale marker is cleared and the conclusion is
+	// refreshed. Frozen/Final summaries reject the transition, which is
+	// the intended safeguard for models held for review. (Computed ->
+	// Computed is a no-op, so the common "a detail result changed"
+	// recompute is unaffected.)
+	if err := s.sm.Transition(existing.Status, domain.SummaryComputed); err != nil {
+		return nil, err
 	}
+	existing.Status = domain.SummaryComputed
 	if err := s.summaryRepo.Save(ctx, existing); err != nil {
 		return nil, err
 	}
