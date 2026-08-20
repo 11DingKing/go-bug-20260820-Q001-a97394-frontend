@@ -75,7 +75,7 @@ func (s *Service) CreateCallback(ctx context.Context, dossierID, webhookURL stri
 	if err != nil {
 		return nil, err
 	}
-	if len(existing) == 0 {
+	if len(existing) > 0 {
 		return existing[0], nil
 	}
 
