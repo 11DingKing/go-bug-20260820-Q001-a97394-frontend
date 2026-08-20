@@ -149,7 +149,7 @@ func (s *Service) Evaluate(ctx context.Context, reviewID string) (*SLARecord, er
 	if rec.Escalation.IsTerminal() || rec.Escalation == LevelEscalated {
 		return rec, nil
 	}
-	target := desiredLevel(s.clk.Now(), rec.Deadline, rec.WarningAt)
+	target := desiredLevel(s.clk.Now(), rec.WarningAt, rec.Deadline)
 	if severity(target) <= severity(rec.Escalation) {
 		return rec, nil
 	}
