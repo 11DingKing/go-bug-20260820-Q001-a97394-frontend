@@ -159,7 +159,12 @@ func (s *Service) DeliverCallback(ctx context.Context, callbackID string) error 
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, resp.Body)
 
-	if resp.StatusCode >= 201 && resp.StatusCode < 300 {
+	// A 2xx response is a successful delivery. The lower bound must include
+	// 200 (OK), which is the canonical webhook success status. The previous
+	// bound (>= 201) excluded 200, so an external callback that returned
+	// success was routed to handleDeliveryFailure and recorded as a failure,
+	// breaking the callback responsibility chain.
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		now := s.clk.Now()
 		if err := s.sm.Transition(cb.Status, domain.CallbackDelivered); err != nil {
 			return err
